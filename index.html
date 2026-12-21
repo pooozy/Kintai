@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>出退勤ウィジェット</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ヘッダー / ドラッグ領域 -->
+    <header class="top-bar" id="dragBar">
+      <div class="clock-block">
+        <span id="liveDate" class="live-date">----/--/-- (-)</span>
+        <span id="liveTime" class="live-time">--:--:--</span>
+      </div>
+      <div class="top-actions no-drag">
+        <span id="modeBadge" class="badge badge-local" title="保存先ステータス">ローカル</span>
+        <button id="pinBtn" class="icon-btn hidden" title="常に最前面に表示を切り替え" aria-label="最前面固定">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+          </svg>
+        </button>
+        <button id="refreshBtn" class="icon-btn" title="最新状態を取得" aria-label="更新">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" title="設定" aria-label="設定">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+        <button id="hideBtn" class="icon-btn hidden" title="ウィジェットを最小化（トレイから再表示）" aria-label="隠す">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 本日のステータス表示 -->
+    <section class="status-strip" aria-live="polite">
+      <div class="status-main">
+        <span id="statusDot" class="status-dot dot-idle"></span>
+        <span id="statusText" class="status-text">未出勤</span>
+      </div>
+      <div class="status-times" id="statusTimes">
+        <span>出: --:--</span>
+        <span>退: --:--</span>
+      </div>
+    </section>
+
+    <!-- メイン：ワンクリック出勤・退勤 -->
+    <section class="primary-actions no-drag">
+      <button id="btnClockIn" class="punch-btn punch-in" data-type="clock_in">
+        <span class="punch-title">出勤</span>
+        <span class="punch-sub" id="subClockIn">ワンクリック打刻</span>
+      </button>
+      <button id="btnClockOut" class="punch-btn punch-out" data-type="clock_out">
+        <span class="punch-title">退勤</span>
+        <span class="punch-sub" id="subClockOut">ワンクリック打刻</span>
+      </button>
+    </section>
+
+    <!-- 休暇：午前半休・午後半休・全休 -->
+    <section class="leave-actions no-drag" aria-label="休暇入力">
+      <button id="btnAmHalf" class="leave-btn" data-type="am_half">午前半休</button>
+      <button id="btnPmHalf" class="leave-btn" data-type="pm_half">午後半休</button>
+      <button id="btnFullOff" class="leave-btn leave-full" data-type="full_day_off">全休</button>
+    </section>
+
+    <!-- 未同期キューバナー（オフライン時のみ表示） -->
+    <div id="pendingBanner" class="pending-banner hidden no-drag">
+      <span id="pendingText">未同期の打刻が 0 件あります</span>
+      <button id="retrySyncBtn" class="mini-link-btn">今すぐ同期</button>
+    </div>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- 設定・履歴ドロワー -->
+    <section id="settingsPanel" class="settings-panel hidden no-drag">
+      <div class="panel-header">
+        <h2>設定・履歴</h2>
+        <button id="closeSettingsBtn" class="mini-link-btn">閉じる</button>
+      </div>
+
+      <form id="settingsForm" class="settings-form">
+        <label class="field">
+          <span>Google Apps Script ウェブアプリURL</span>
+          <input id="gasUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>APIトークン（GAS側で設定した場合のみ）</span>
+          <input id="tokenInput" type="password" placeholder="未設定なら空欄" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>端末ラベル（スプレッドシート記録用）</span>
+          <input id="deviceInput" type="text" placeholder="Mac / Windows / Android" />
+        </label>
+
+        <div class="desktop-only-opts hidden" id="desktopOpts">
+          <label class="checkbox-row">
+            <input id="alwaysOnTopCheck" type="checkbox" />
+            <span>デスクトップ上で常に最前面に表示</span>
+          </label>
+          <label class="checkbox-row">
+            <input id="autoLaunchCheck" type="checkbox" />
+            <span>PC起動時に自動で起動する</span>
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="save-btn">設定を保存</button>
+          <button type="button" id="testConnBtn" class="secondary-btn">接続テスト</button>
+          <button type="button" id="copyShareUrlBtn" class="secondary-btn">共有URLコピー</button>
+        </div>
+      </form>
+
+      <div class="period-box" id="periodBox">
+        <div class="period-header">
+          <span id="periodLabel" class="period-title">----年--月度</span>
+          <span id="periodRange" class="period-range">--/-- 〜 --/--</span>
+        </div>
+        <div class="period-stats" id="periodStats">出勤 0日 / 実働 0:00 (15分刻み)</div>
+      </div>
+
+      <div class="reconcile-box">
+        <label class="field">
+          <span>Google Chat Webhook URL（突合結果の通知先）</span>
+          <input id="chatWebhookInput" type="url" placeholder="https://chat.googleapis.com/v1/spaces/.../messages?key=..." autocomplete="off" />
+        </label>
+        <div class="form-actions">
+          <button type="button" id="saveWebhookBtn" class="secondary-btn">通知先を保存</button>
+          <button type="button" id="runReconcileBtn" class="secondary-btn">今すぐGmail突合を実行</button>
+        </div>
+      </div>
+
+      <div class="recent-section">
+        <div class="recent-header">
+          <h3>最近の記録</h3>
+          <button id="exportCsvBtn" class="mini-link-btn" type="button">ローカルCSV出力</button>
+        </div>
+        <ul id="recentList" class="recent-list">
+          <li class="recent-empty">まだ記録がありません</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
