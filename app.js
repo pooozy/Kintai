@@ -12,6 +12,8 @@
     am_half: '午前半休',
     pm_half: '午後半休',
     full_day_off: '全休',
+    outing_start: '外出',
+    outing_return: '帰社',
   };
 
   const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -26,6 +28,7 @@
     hideBtn: document.getElementById('hideBtn'),
     statusDot: document.getElementById('statusDot'),
     statusText: document.getElementById('statusText'),
+    locationToggleBtn: document.getElementById('locationToggleBtn'),
     statusTimes: document.getElementById('statusTimes'),
     btnClockIn: document.getElementById('btnClockIn'),
     btnClockOut: document.getElementById('btnClockOut'),
@@ -34,6 +37,8 @@
     btnAmHalf: document.getElementById('btnAmHalf'),
     btnPmHalf: document.getElementById('btnPmHalf'),
     btnFullOff: document.getElementById('btnFullOff'),
+    btnOutingStart: document.getElementById('btnOutingStart'),
+    btnOutingReturn: document.getElementById('btnOutingReturn'),
     pendingBanner: document.getElementById('pendingBanner'),
     pendingText: document.getElementById('pendingText'),
     retrySyncBtn: document.getElementById('retrySyncBtn'),
@@ -44,6 +49,12 @@
     gasUrlInput: document.getElementById('gasUrlInput'),
     tokenInput: document.getElementById('tokenInput'),
     deviceInput: document.getElementById('deviceInput'),
+    autoDetectLocationCheck: document.getElementById('autoDetectLocationCheck'),
+    companyIpsInput: document.getElementById('companyIpsInput'),
+    detectIpBtn: document.getElementById('detectIpBtn'),
+    wifiField: document.getElementById('wifiField'),
+    companySsidsInput: document.getElementById('companySsidsInput'),
+    detectWifiBtn: document.getElementById('detectWifiBtn'),
     desktopOpts: document.getElementById('desktopOpts'),
     alwaysOnTopCheck: document.getElementById('alwaysOnTopCheck'),
     autoLaunchCheck: document.getElementById('autoLaunchCheck'),
@@ -52,9 +63,11 @@
     periodLabel: document.getElementById('periodLabel'),
     periodRange: document.getElementById('periodRange'),
     periodStats: document.getElementById('periodStats'),
+    periodOutingDetail: document.getElementById('periodOutingDetail'),
     chatWebhookInput: document.getElementById('chatWebhookInput'),
     saveWebhookBtn: document.getElementById('saveWebhookBtn'),
     runReconcileBtn: document.getElementById('runReconcileBtn'),
+    runForgottenCheckBtn: document.getElementById('runForgottenCheckBtn'),
     recentList: document.getElementById('recentList'),
     exportCsvBtn: document.getElementById('exportCsvBtn'),
   };
@@ -62,6 +75,9 @@
   const isDesktop = Boolean(window.desktopAPI);
   let isBusy = false;
   let toastTimer = null;
+  let manualLocation = '会社';
+  let manualOverrideAt = 0;
+  let currentTodayStatus = null;
 
   function detectDefaultDevice() {
     if (isDesktop && window.desktopAPI.platform) {
@@ -85,9 +101,19 @@
         gasUrl: parsed.gasUrl || '',
         token: parsed.token || '',
         device: parsed.device || detectDefaultDevice(),
+        autoDetectLocation: typeof parsed.autoDetectLocation === 'boolean' ? parsed.autoDetectLocation : true,
+        companyIps: parsed.companyIps || '',
+        companySsids: parsed.companySsids || '',
       };
     } catch {
-      return { gasUrl: '', token: '', device: detectDefaultDevice() };
+      return {
+        gasUrl: '',
+        token: '',
+        device: detectDefaultDevice(),
+        autoDetectLocation: true,
+        companyIps: '',
+        companySsids: '',
+      };
     }
   }
 
@@ -102,18 +128,21 @@
 
     const incomingGasUrl = hashParams.get('gasUrl') || searchParams.get('gasUrl');
     const incomingToken = hashParams.get('token') ?? searchParams.get('token');
+    const incomingIps = hashParams.get('companyIps') ?? searchParams.get('companyIps');
     const punchAction = searchParams.get('punch');
 
-    if (incomingGasUrl !== null || incomingToken !== null) {
+    if (incomingGasUrl !== null || incomingToken !== null || incomingIps !== null) {
       const current = loadSettings();
       if (incomingGasUrl !== null) current.gasUrl = incomingGasUrl.trim();
       if (incomingToken !== null) current.token = incomingToken.trim();
+      if (incomingIps !== null) current.companyIps = incomingIps.trim();
       saveSettings(current);
     }
 
-    if (incomingGasUrl !== null || incomingToken !== null || punchAction) {
+    if (incomingGasUrl !== null || incomingToken !== null || incomingIps !== null || punchAction) {
       searchParams.delete('gasUrl');
       searchParams.delete('token');
+      searchParams.delete('companyIps');
       searchParams.delete('punch');
       cleanUrl.hash = '';
       window.history.replaceState({}, document.title, cleanUrl.toString());
@@ -158,7 +187,14 @@
     el.toast.classList.remove('hidden');
     toastTimer = setTimeout(() => {
       el.toast.classList.add('hidden');
-    }, 3200);
+    }, 3400);
+  }
+
+  function renderLocationPill(loc) {
+    manualLocation = loc === '外出先' ? '外出先' : '会社';
+    el.locationToggleBtn.textContent = manualLocation;
+    el.locationToggleBtn.classList.toggle('loc-office', manualLocation === '会社');
+    el.locationToggleBtn.classList.toggle('loc-outing', manualLocation === '外出先');
   }
 
   function getLocalDailyMap() {
@@ -217,25 +253,54 @@
 
   function calcBreakAndWork15(leaveType, roundedIn, roundedOut) {
     if (leaveType === '全休' || !roundedIn || !roundedOut) {
-      return { breakTime: '', workDuration: '' };
+      return { breakTime: '', workDuration: '', overtime: '' };
     }
     const inMin = toMinutes(roundedIn);
     const outMin = toMinutes(roundedOut);
     if (inMin === null || outMin === null || outMin <= inMin) {
-      return { breakTime: '', workDuration: '' };
+      return { breakTime: '', workDuration: '', overtime: '' };
     }
     const grossMin = outMin - inMin;
+    const isHalfDay = leaveType === '午前半休' || leaveType === '午後半休';
     let breakMin = 0;
-    if (leaveType === '午前半休' || leaveType === '午後半休') {
+    if (isHalfDay) {
       breakMin = grossMin > 360 ? 60 : 0;
     } else {
       const overlapsLunch = inMin <= 12 * 60 && outMin >= 13 * 60;
       breakMin = (overlapsLunch || grossMin > 360) ? 60 : 0;
     }
+    const netMin = Math.max(0, grossMin - breakMin);
+    const standardMin = isHalfDay ? 240 : 480;
+    const overtimeMin = Math.max(0, netMin - standardMin);
+
     return {
       breakTime: minutesToHHMM(breakMin),
-      workDuration: minutesToHHMM(Math.max(0, grossMin - breakMin)),
+      workDuration: minutesToHHMM(netMin),
+      overtime: minutesToHHMM(overtimeMin),
     };
+  }
+
+  function deriveOutingClassification(clockInLoc, clockOutLoc, outingState, prevPattern) {
+    const wasOut =
+      clockInLoc === '外出先' ||
+      clockOutLoc === '外出先' ||
+      outingState === '外出中' ||
+      outingState === '帰社済' ||
+      Boolean(prevPattern);
+
+    if (!wasOut) {
+      return { outingCount: 0, outingPattern: '' };
+    }
+    if (clockInLoc === '外出先') {
+      if (clockOutLoc === '会社' || outingState === '帰社済') {
+        return { outingCount: 1, outingPattern: '直行→帰社' };
+      }
+      return { outingCount: 1, outingPattern: '直行直帰' };
+    }
+    if (clockOutLoc === '外出先') {
+      return { outingCount: 1, outingPattern: '出社→直帰' };
+    }
+    return { outingCount: 1, outingPattern: '出社→外出→帰社' };
   }
 
   function getBillingPeriodForDate(dateStr) {
@@ -266,6 +331,14 @@
     let pmHalfDays = 0;
     let fullOffDays = 0;
     let totalMinutes = 0;
+    let totalOvertimeMinutes = 0;
+    let outingCount = 0;
+    const patternCounts = {
+      '直行直帰': 0,
+      '直行→帰社': 0,
+      '出社→直帰': 0,
+      '出社→外出→帰社': 0,
+    };
 
     for (const [d, rec] of Object.entries(dailyMap)) {
       if (getBillingPeriodForDate(d).periodLabel !== period.periodLabel) continue;
@@ -275,7 +348,19 @@
       if (rec.clockIn) workDays++;
       const wm = toMinutes(rec.workDuration);
       if (wm !== null) totalMinutes += wm;
+      const om = toMinutes(rec.overtime);
+      if (om !== null) totalOvertimeMinutes += om;
+      if (rec.outingCount > 0) {
+        outingCount += 1;
+        if (patternCounts[rec.outingPattern] !== undefined) {
+          patternCounts[rec.outingPattern]++;
+        }
+      }
     }
+
+    const breakdownParts = Object.entries(patternCounts)
+      .filter(([, count]) => count > 0)
+      .map(([name, count]) => `${name}:${count}`);
 
     return {
       periodLabel: period.periodLabel,
@@ -285,6 +370,9 @@
       pmHalfDays,
       fullOffDays,
       totalWorkTime: minutesToHHMM(totalMinutes),
+      totalOvertime: minutesToHHMM(totalOvertimeMinutes),
+      outingCount,
+      outingBreakdown: breakdownParts.join(' / ') || 'なし',
     };
   }
 
@@ -293,7 +381,9 @@
     el.periodLabel.textContent = s.periodLabel || '----年--月度';
     el.periodRange.textContent = s.rangeText || '';
     const leaveCount = (s.amHalfDays || 0) + (s.pmHalfDays || 0) + (s.fullOffDays || 0);
-    el.periodStats.textContent = `出勤 ${s.workDays || 0}日 / 休暇 ${leaveCount}件 / 実働 ${s.totalWorkTime || '0:00'} (15分刻み)`;
+    el.periodStats.textContent =
+      `出勤 ${s.workDays || 0}日 / 休暇 ${leaveCount}件 / 外出 ${s.outingCount || 0}回 / 実働 ${s.totalWorkTime || '0:00'} / 残業 ${s.totalOvertime || '0:00'}`;
+    el.periodOutingDetail.textContent = `外出内訳: ${s.outingBreakdown || 'なし'}`;
   }
 
   function applyPunchLocally(payload) {
@@ -310,14 +400,32 @@
       roundedOut: '',
       breakTime: '',
       workDuration: '',
+      overtime: '',
+      outingPattern: '',
+      outingCount: 0,
+      clockInLocation: '',
+      clockOutLocation: '',
+      outingState: '社内',
     };
+
+    const loc = payload.location === '外出先' ? '外出先' : (payload.location === '会社' ? '会社' : '');
 
     if (payload.type === 'clock_in') {
       cur.clockIn = timeStr;
       if (cur.leaveType === '全休') cur.leaveType = '通常';
+      cur.clockInLocation = loc || cur.clockInLocation || '会社';
+      if (cur.clockInLocation === '外出先' && cur.outingState !== '帰社済') {
+        cur.outingState = '外出中';
+      } else if (cur.clockInLocation === '会社' && cur.outingState !== '外出中' && cur.outingState !== '帰社済') {
+        cur.outingState = '社内';
+      }
     } else if (payload.type === 'clock_out') {
       cur.clockOut = timeStr;
       if (cur.leaveType === '全休') cur.leaveType = '通常';
+      cur.clockOutLocation = loc || (cur.outingState === '外出中' ? '外出先' : '会社');
+      if (cur.clockOutLocation === '会社' && cur.outingState === '外出中') {
+        cur.outingState = '帰社済';
+      }
     } else if (payload.type === 'am_half') {
       cur.leaveType = '午前半休';
     } else if (payload.type === 'pm_half') {
@@ -326,6 +434,20 @@
       cur.leaveType = '全休';
       cur.clockIn = '';
       cur.clockOut = '';
+      cur.outingPattern = '';
+      cur.outingCount = 0;
+      cur.clockInLocation = '';
+      cur.clockOutLocation = '';
+      cur.outingState = '社内';
+    } else if (payload.type === 'outing_start') {
+      if (cur.leaveType === '全休') cur.leaveType = '通常';
+      if (!cur.clockIn && !cur.clockInLocation) {
+        cur.clockInLocation = '外出先';
+      }
+      cur.outingState = '外出中';
+    } else if (payload.type === 'outing_return') {
+      if (cur.leaveType === '全休') cur.leaveType = '通常';
+      cur.outingState = '帰社済';
     }
 
     cur.roundedIn = roundUp15(cur.clockIn);
@@ -333,7 +455,15 @@
     const calc = calcBreakAndWork15(cur.leaveType, cur.roundedIn, cur.roundedOut);
     cur.breakTime = calc.breakTime;
     cur.workDuration = calc.workDuration;
+    cur.overtime = calc.overtime;
+
+    const outing = cur.leaveType === '全休'
+      ? { outingCount: 0, outingPattern: '' }
+      : deriveOutingClassification(cur.clockInLocation, cur.clockOutLocation, cur.outingState, cur.outingPattern);
+    cur.outingPattern = outing.outingPattern;
+    cur.outingCount = outing.outingCount;
     cur.updatedAt = payload.timestamp;
+
     dailyMap[dateStr] = cur;
     localStorage.setItem(STORAGE_KEYS.LOCAL_DAILY, JSON.stringify(dailyMap));
 
@@ -344,6 +474,7 @@
       label: TYPE_LABELS[payload.type],
       time: timeStr,
       device: payload.device,
+      meta: loc || '',
     });
     localStorage.setItem(STORAGE_KEYS.LOCAL_LOGS, JSON.stringify(logs.slice(0, 100)));
 
@@ -362,7 +493,14 @@
       clockIn: '',
       clockOut: '',
       workDuration: '',
+      overtime: '',
+      outingPattern: '',
+      outingCount: 0,
+      clockInLocation: '',
+      clockOutLocation: '',
+      outingState: '社内',
     };
+    currentTodayStatus = s;
 
     el.statusDot.className = 'status-dot';
     let label = '未出勤';
@@ -375,24 +513,48 @@
       label = s.leaveType !== '通常' ? `退勤済 (${s.leaveType})` : '退勤済';
     } else if (s.clockIn) {
       el.statusDot.classList.add('dot-working');
-      label = s.leaveType !== '通常' ? `勤務中 (${s.leaveType})` : '勤務中';
+      const extras = [];
+      if (s.leaveType !== '通常') extras.push(s.leaveType);
+      if (s.outingState === '外出中') extras.push('外出中');
+      else if (s.outingState === '帰社済') extras.push('帰社済');
+      label = extras.length > 0 ? `勤務中 (${extras.join('・')})` : '勤務中';
     } else if (s.leaveType !== '通常') {
       el.statusDot.classList.add('dot-leave');
       label = s.leaveType;
+    } else if (s.outingState === '外出中') {
+      el.statusDot.classList.add('dot-leave');
+      label = '直行待機中';
     } else {
       el.statusDot.classList.add('dot-idle');
     }
 
+    if (s.clockIn && s.clockOut && s.outingPattern) {
+      label += ` [${s.outingPattern}]`;
+    }
+
     el.statusText.textContent = label;
-    const durationPart = s.workDuration ? ` (${s.workDuration})` : '';
+
+    const otSuffix = s.overtime && s.overtime !== '0:00' ? `/残${s.overtime}` : '';
+    const durationPart = s.workDuration ? ` (${s.workDuration}${otSuffix})` : '';
     el.statusTimes.innerHTML = `<span>出: ${s.clockIn || '--:--'}</span><span>退: ${s.clockOut || '--:--'}${durationPart}</span>`;
 
-    el.subClockIn.textContent = s.clockIn ? `記録済 ${s.clockIn}` : 'ワンクリック打刻';
-    el.subClockOut.textContent = s.clockOut ? `記録済 ${s.clockOut}` : 'ワンクリック打刻';
+    el.subClockIn.textContent = s.clockIn
+      ? `記録済 ${s.clockIn}${s.clockInLocation ? ` (${s.clockInLocation})` : ''}`
+      : 'ワンクリック打刻';
+    el.subClockOut.textContent = s.clockOut
+      ? `記録済 ${s.clockOut}${s.clockOutLocation ? ` (${s.clockOutLocation})` : ''}`
+      : 'ワンクリック打刻';
 
     el.btnAmHalf.classList.toggle('is-active', s.leaveType === '午前半休');
     el.btnPmHalf.classList.toggle('is-active', s.leaveType === '午後半休');
     el.btnFullOff.classList.toggle('is-active', s.leaveType === '全休');
+    el.btnOutingStart.classList.toggle('is-outing', s.outingState === '外出中');
+    el.btnOutingReturn.classList.toggle('is-returned', s.outingState === '帰社済');
+
+    // 手動オーバーライド中でなければ現在の外出状態をピルへ反映
+    if (Date.now() - manualOverrideAt > 120000) {
+      renderLocationPill(s.outingState === '外出中' ? '外出先' : '会社');
+    }
   }
 
   function renderRecentLogs(logs) {
@@ -405,7 +567,8 @@
       const li = document.createElement('li');
       li.className = 'recent-item';
       const left = document.createElement('span');
-      left.textContent = `${item.date} ${item.time}  ${item.label}`;
+      const metaPart = item.meta ? ` (${item.meta})` : '';
+      left.textContent = `${item.date} ${item.time}  ${item.label}${metaPart}`;
       const right = document.createElement('span');
       right.style.color = '#94a3b8';
       right.textContent = item.device || '';
@@ -438,6 +601,68 @@
       el.pendingText.textContent = `未同期の打刻が ${queue.length} 件あります`;
       el.pendingBanner.classList.remove('hidden');
     }
+  }
+
+  async function fetchPublicIp(timeoutMs = 1500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch('https://api.ipify.org?format=json', { signal: controller.signal });
+      if (!res.ok) return '';
+      const data = await res.json();
+      return String(data.ip || '').trim();
+    } catch {
+      return '';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function parseCsvList(str) {
+    return String(str || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  async function resolveLocationForPunch(type) {
+    if (type === 'outing_start') return '外出先';
+    if (type === 'outing_return') return '会社';
+    if (type !== 'clock_in' && type !== 'clock_out') return '';
+
+    // ユーザーが直前に手動ピルを押していた場合は優先
+    if (Date.now() - manualOverrideAt <= 120000) {
+      return manualLocation;
+    }
+
+    const settings = loadSettings();
+    const ips = parseCsvList(settings.companyIps);
+    const ssids = parseCsvList(settings.companySsids);
+
+    if (settings.autoDetectLocation && (ips.length > 0 || ssids.length > 0)) {
+      if (isDesktop && ssids.length > 0 && window.desktopAPI.getCurrentWifiSsid) {
+        try {
+          const ssid = await window.desktopAPI.getCurrentWifiSsid();
+          if (ssid) {
+            return ssids.includes(ssid) ? '会社' : '外出先';
+          }
+        } catch {
+          // fall through to IP check
+        }
+      }
+
+      if (ips.length > 0) {
+        const ip = await fetchPublicIp(1500);
+        if (ip) {
+          return ips.includes(ip) ? '会社' : '外出先';
+        }
+      }
+    }
+
+    if (type === 'clock_out' && currentTodayStatus && currentTodayStatus.outingState === '外出中') {
+      return '外出先';
+    }
+    return manualLocation;
   }
 
   async function gasGet(action) {
@@ -499,7 +724,15 @@
   }
 
   function setPunchButtonsDisabled(disabled) {
-    [el.btnClockIn, el.btnClockOut, el.btnAmHalf, el.btnPmHalf, el.btnFullOff].forEach((b) => {
+    [
+      el.btnClockIn,
+      el.btnClockOut,
+      el.btnAmHalf,
+      el.btnPmHalf,
+      el.btnFullOff,
+      el.btnOutingStart,
+      el.btnOutingReturn,
+    ].forEach((b) => {
       b.disabled = disabled;
     });
   }
@@ -511,11 +744,15 @@
 
     const now = new Date();
     const settings = loadSettings();
+    const resolvedLocation = await resolveLocationForPunch(type);
+    manualOverrideAt = 0;
+
     const payload = {
       type,
       date: todayDateStr(now),
       timestamp: now.toISOString(),
       device: settings.device || detectDefaultDevice(),
+      location: resolvedLocation,
     };
 
     const localResult = applyPunchLocally(payload);
@@ -523,9 +760,11 @@
     renderPeriodSummary(localResult.periodSummary);
     renderRecentLogs(localResult.recentLogs);
 
+    const locText = resolvedLocation ? ` (${resolvedLocation})` : '';
+
     if (!settings.gasUrl) {
       updateModeBadge(false);
-      showToast(`${localResult.recordedTime} ${TYPE_LABELS[type]} を記録しました（ローカル）`);
+      showToast(`${localResult.recordedTime} ${TYPE_LABELS[type]}${locText} を記録しました（ローカル）`);
       isBusy = false;
       setPunchButtonsDisabled(false);
       return;
@@ -537,7 +776,7 @@
       renderStatus(res.status);
       renderPeriodSummary(res.periodSummary);
       renderRecentLogs(res.recentLogs);
-      showToast(`${res.recordedTime} ${res.recordedLabel} を記録しました`);
+      showToast(`${res.recordedTime} ${res.recordedLabel}${locText} を記録しました`);
       if (isDesktop && window.desktopAPI.updateTrayStatus) {
         window.desktopAPI.updateTrayStatus(res.status);
       }
@@ -597,8 +836,8 @@
       showToast('出力する記録がありません', true);
       return;
     }
-    const header = ['日付', '時刻', '種別', '端末', 'タイムスタンプ'];
-    const rows = logs.map((r) => [r.date, r.time, r.label, r.device, r.timestamp]);
+    const header = ['日付', '時刻', '種別', '場所', '端末', 'タイムスタンプ'];
+    const rows = logs.map((r) => [r.date, r.time, r.label, r.meta || '', r.device, r.timestamp]);
     const csv = '\uFEFF' + [header, ...rows]
       .map((cols) => cols.map((c) => `"${String(c || '').replace(/"/g, '""')}"`).join(','))
       .join('\n');
@@ -620,6 +859,7 @@
     el.pinBtn.classList.remove('hidden');
     el.hideBtn.classList.remove('hidden');
     el.desktopOpts.classList.remove('hidden');
+    el.wifiField.classList.remove('hidden');
 
     const state = await window.desktopAPI.getState();
     el.pinBtn.classList.toggle('active', Boolean(state.alwaysOnTop));
@@ -647,6 +887,19 @@
       showToast(el.autoLaunchCheck.checked ? 'PC起動時の自動起動: ON' : 'PC起動時の自動起動: OFF');
     });
 
+    el.detectWifiBtn.addEventListener('click', async () => {
+      if (!window.desktopAPI.getCurrentWifiSsid) return;
+      const ssid = await window.desktopAPI.getCurrentWifiSsid();
+      if (!ssid) {
+        showToast('Wi-Fi SSIDを取得できませんでした（有線または権限未許可）', true);
+        return;
+      }
+      const existing = parseCsvList(el.companySsidsInput.value);
+      if (!existing.includes(ssid)) existing.push(ssid);
+      el.companySsidsInput.value = existing.join(', ');
+      showToast(`Wi-Fi取得: ${ssid}`);
+    });
+
     window.desktopAPI.onTrayPunch((type) => {
       punch(type);
     });
@@ -658,8 +911,23 @@
   }
 
   function bindEvents() {
-    [el.btnClockIn, el.btnClockOut, el.btnAmHalf, el.btnPmHalf, el.btnFullOff].forEach((btn) => {
+    [
+      el.btnClockIn,
+      el.btnClockOut,
+      el.btnAmHalf,
+      el.btnPmHalf,
+      el.btnFullOff,
+      el.btnOutingStart,
+      el.btnOutingReturn,
+    ].forEach((btn) => {
       btn.addEventListener('click', () => punch(btn.dataset.type));
+    });
+
+    el.locationToggleBtn.addEventListener('click', () => {
+      const next = manualLocation === '会社' ? '外出先' : '会社';
+      manualOverrideAt = Date.now();
+      renderLocationPill(next);
+      showToast(`次の打刻場所を「${next}」に設定しました`);
     });
 
     el.refreshBtn.addEventListener('click', () => refreshStatus(false));
@@ -667,6 +935,83 @@
     el.closeSettingsBtn.addEventListener('click', () => toggleSettings(false));
     el.retrySyncBtn.addEventListener('click', () => flushPendingQueue());
     el.exportCsvBtn.addEventListener('click', exportLocalCsv);
+
+    el.detectIpBtn.addEventListener('click', async () => {
+      el.detectIpBtn.disabled = true;
+      const ip = await fetchPublicIp(3000);
+      el.detectIpBtn.disabled = false;
+      if (!ip) {
+        showToast('グローバルIPの取得に失敗しました', true);
+        return;
+      }
+      const existing = parseCsvList(el.companyIpsInput.value);
+      if (!existing.includes(ip)) existing.push(ip);
+      el.companyIpsInput.value = existing.join(', ');
+      showToast(`現在のIPを追加しました: ${ip}`);
+    });
+
+    el.settingsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const next = {
+        gasUrl: el.gasUrlInput.value.trim(),
+        token: el.tokenInput.value.trim(),
+        device: el.deviceInput.value.trim() || detectDefaultDevice(),
+        autoDetectLocation: Boolean(el.autoDetectLocationCheck.checked),
+        companyIps: el.companyIpsInput.value.trim(),
+        companySsids: el.companySsidsInput.value.trim(),
+      };
+      saveSettings(next);
+      updateModeBadge(false);
+      showToast('設定を保存しました');
+      await refreshStatus(true);
+    });
+
+    el.testConnBtn.addEventListener('click', async () => {
+      const temp = {
+        gasUrl: el.gasUrlInput.value.trim(),
+        token: el.tokenInput.value.trim(),
+        device: el.deviceInput.value.trim() || detectDefaultDevice(),
+        autoDetectLocation: Boolean(el.autoDetectLocationCheck.checked),
+        companyIps: el.companyIpsInput.value.trim(),
+        companySsids: el.companySsidsInput.value.trim(),
+      };
+      saveSettings(temp);
+      if (!temp.gasUrl) {
+        showToast('GASウェブアプリURLを入力してください', true);
+        return;
+      }
+      try {
+        const res = await gasGet('ping');
+        showToast(`接続成功: ${res.spreadsheetName || 'OK'} (Ver ${res.version || '1.0'})`);
+        updateModeBadge(false);
+      } catch (err) {
+        showToast(`接続失敗: ${err.message}`, true);
+      }
+    });
+
+    el.copyShareUrlBtn.addEventListener('click', async () => {
+      const gasUrl = el.gasUrlInput.value.trim();
+      const token = el.tokenInput.value.trim();
+      const companyIps = el.companyIpsInput.value.trim();
+      if (!gasUrl) {
+        showToast('先にGAS URLを入力してください', true);
+        return;
+      }
+      const base = window.location.protocol.startsWith('http')
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://あなたのWeb公開URL/';
+      const params = new URLSearchParams();
+      params.set('gasUrl', gasUrl);
+      if (token) params.set('token', token);
+      if (companyIps) params.set('companyIps', companyIps);
+      const shareUrl = `${base}#${params.toString()}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('設定入り共有URLをコピーしました');
+      } catch {
+        prompt('スマホで開く共有URL:', shareUrl);
+      }
+    });
 
     el.saveWebhookBtn.addEventListener('click', async () => {
       const { gasUrl } = loadSettings();
@@ -700,58 +1045,20 @@
       }
     });
 
-    el.settingsForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const next = {
-        gasUrl: el.gasUrlInput.value.trim(),
-        token: el.tokenInput.value.trim(),
-        device: el.deviceInput.value.trim() || detectDefaultDevice(),
-      };
-      saveSettings(next);
-      updateModeBadge(false);
-      showToast('設定を保存しました');
-      await refreshStatus(true);
-    });
-
-    el.testConnBtn.addEventListener('click', async () => {
-      const temp = {
-        gasUrl: el.gasUrlInput.value.trim(),
-        token: el.tokenInput.value.trim(),
-        device: el.deviceInput.value.trim() || detectDefaultDevice(),
-      };
-      saveSettings(temp);
-      if (!temp.gasUrl) {
-        showToast('GASウェブアプリURLを入力してください', true);
-        return;
-      }
-      try {
-        const res = await gasGet('ping');
-        showToast(`接続成功: ${res.spreadsheetName || 'OK'}`);
-        updateModeBadge(false);
-      } catch (err) {
-        showToast(`接続失敗: ${err.message}`, true);
-      }
-    });
-
-    el.copyShareUrlBtn.addEventListener('click', async () => {
-      const gasUrl = el.gasUrlInput.value.trim();
-      const token = el.tokenInput.value.trim();
+    el.runForgottenCheckBtn.addEventListener('click', async () => {
+      const { gasUrl } = loadSettings();
       if (!gasUrl) {
-        showToast('先にGAS URLを入力してください', true);
+        showToast('先にGASウェブアプリURLを保存してください', true);
         return;
       }
-      const base = window.location.protocol.startsWith('http')
-        ? `${window.location.origin}${window.location.pathname}`
-        : 'https://あなたのWeb公開URL/';
-      const params = new URLSearchParams();
-      params.set('gasUrl', gasUrl);
-      if (token) params.set('token', token);
-      const shareUrl = `${base}#${params.toString()}`;
+      el.runForgottenCheckBtn.disabled = true;
       try {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('設定入り共有URLをコピーしました');
-      } catch {
-        prompt('スマホで開く共有URL:', shareUrl);
+        const res = await gasPost({ action: 'check_forgotten' });
+        showToast(res.message || '打刻忘れチェックを実行しました');
+      } catch (err) {
+        showToast(`チェックエラー: ${err.message}`, true);
+      } finally {
+        el.runForgottenCheckBtn.disabled = false;
       }
     });
 
@@ -777,6 +1084,9 @@
     el.gasUrlInput.value = settings.gasUrl;
     el.tokenInput.value = settings.token;
     el.deviceInput.value = settings.device;
+    el.autoDetectLocationCheck.checked = settings.autoDetectLocation;
+    el.companyIpsInput.value = settings.companyIps;
+    el.companySsidsInput.value = settings.companySsids;
 
     updateClock();
     setInterval(updateClock, 1000);

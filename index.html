@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>出退勤ウィジェット</title>
+  <title>出退勤ウィジェット Ver1.5.0</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -54,6 +54,7 @@
       <div class="status-main">
         <span id="statusDot" class="status-dot dot-idle"></span>
         <span id="statusText" class="status-text">未出勤</span>
+        <button id="locationToggleBtn" class="loc-pill loc-office no-drag" type="button" title="クリックで会社/外出先を切り替え">会社</button>
       </div>
       <div class="status-times" id="statusTimes">
         <span>出: --:--</span>
@@ -80,6 +81,12 @@
       <button id="btnFullOff" class="leave-btn leave-full" data-type="full_day_off">全休</button>
     </section>
 
+    <!-- 外出：直行/外出・帰社 -->
+    <section class="outing-actions no-drag" aria-label="外出入力">
+      <button id="btnOutingStart" class="outing-btn" data-type="outing_start">外出（直行/外出）</button>
+      <button id="btnOutingReturn" class="outing-btn" data-type="outing_return">帰社</button>
+    </section>
+
     <!-- 未同期キューバナー（オフライン時のみ表示） -->
     <div id="pendingBanner" class="pending-banner hidden no-drag">
       <span id="pendingText">未同期の打刻が 0 件あります</span>
@@ -92,7 +99,7 @@
     <!-- 設定・履歴ドロワー -->
     <section id="settingsPanel" class="settings-panel hidden no-drag">
       <div class="panel-header">
-        <h2>設定・履歴</h2>
+        <h2>設定・履歴 (Ver1.5.0)</h2>
         <button id="closeSettingsBtn" class="mini-link-btn">閉じる</button>
       </div>
 
@@ -111,6 +118,27 @@
           <span>端末ラベル（スプレッドシート記録用）</span>
           <input id="deviceInput" type="text" placeholder="Mac / Windows / Android" />
         </label>
+
+        <div class="network-detect-box">
+          <label class="checkbox-row">
+            <input id="autoDetectLocationCheck" type="checkbox" />
+            <span>会社ネットワーク（IP/Wi-Fi）で社内・外出先を自動判定</span>
+          </label>
+          <label class="field">
+            <span>会社グローバルIP（複数可・カンマ区切り）</span>
+            <div class="inline-input-row">
+              <input id="companyIpsInput" type="text" placeholder="例: 203.0.113.10" autocomplete="off" />
+              <button type="button" id="detectIpBtn" class="secondary-btn">現在のIP取得</button>
+            </div>
+          </label>
+          <label class="field hidden" id="wifiField">
+            <span>会社Wi-Fi名 SSID（PC用・カンマ区切り）</span>
+            <div class="inline-input-row">
+              <input id="companySsidsInput" type="text" placeholder="例: Office-WiFi" autocomplete="off" />
+              <button type="button" id="detectWifiBtn" class="secondary-btn">Wi-Fi取得</button>
+            </div>
+          </label>
+        </div>
 
         <div class="desktop-only-opts hidden" id="desktopOpts">
           <label class="checkbox-row">
@@ -135,17 +163,19 @@
           <span id="periodLabel" class="period-title">----年--月度</span>
           <span id="periodRange" class="period-range">--/-- 〜 --/--</span>
         </div>
-        <div class="period-stats" id="periodStats">出勤 0日 / 実働 0:00 (15分刻み)</div>
+        <div class="period-stats" id="periodStats">出勤 0日 / 外出 0回 / 実働 0:00 / 残業 0:00</div>
+        <div class="period-sub" id="periodOutingDetail">外出内訳: なし</div>
       </div>
 
       <div class="reconcile-box">
         <label class="field">
-          <span>Google Chat Webhook URL（突合結果の通知先）</span>
+          <span>Google Chat Webhook URL（突合・リマインダー通知先）</span>
           <input id="chatWebhookInput" type="url" placeholder="https://chat.googleapis.com/v1/spaces/.../messages?key=..." autocomplete="off" />
         </label>
         <div class="form-actions">
           <button type="button" id="saveWebhookBtn" class="secondary-btn">通知先を保存</button>
-          <button type="button" id="runReconcileBtn" class="secondary-btn">今すぐGmail突合を実行</button>
+          <button type="button" id="runReconcileBtn" class="secondary-btn">Gmail突合実行</button>
+          <button type="button" id="runForgottenCheckBtn" class="secondary-btn">打刻忘れチェック</button>
         </div>
       </div>
 

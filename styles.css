@@ -159,8 +159,32 @@ body.is-browser .app-shell {
 .status-main {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-weight: 600;
+  min-width: 0;
+}
+
+.loc-pill {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.loc-office {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+.loc-outing {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fcd34d;
 }
 
 .status-dot {
@@ -288,6 +312,52 @@ body.is-browser .leave-btn {
   background: rgba(239, 68, 68, 0.18);
   border-color: rgba(239, 68, 68, 0.6);
   color: #fca5a5;
+}
+
+/* 外出ボタン */
+.outing-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.outing-btn {
+  border: 1px solid var(--border);
+  background: rgba(30, 41, 59, 0.85);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 7px 8px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.08s;
+}
+
+body.is-browser .outing-btn {
+  min-height: 42px;
+  font-size: 13px;
+}
+
+.outing-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+.outing-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.outing-btn.is-outing {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fcd34d;
+}
+
+.outing-btn.is-returned {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
 }
 
 /* 未同期バナー */
@@ -454,10 +524,38 @@ body.is-browser .leave-btn {
 }
 
 .period-range,
-.period-stats {
+.period-stats,
+.period-sub {
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.network-detect-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.inline-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.inline-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.inline-input-row .secondary-btn {
+  flex-shrink: 0;
+  padding: 7px 9px;
+  font-size: 11px;
 }
 
 /* 最近の記録 */
